@@ -65,6 +65,13 @@ async function main(){
   // 1) ¿Hay sesión?
   const { data:{ session } } = await sb.auth.getSession();
   if (!session){ return showLogin(); }
+  // La sesión guardada puede estar muerta en el servidor (session_not_found):
+  // validarla y, si no sirve, descartarla y pedir login de nuevo.
+  const { error: userErr } = await sb.auth.getUser();
+  if (userErr){
+    await sb.auth.signOut({ scope:'local' }).catch(()=>{});
+    return showLogin('Tu sesión venció. Entrá de nuevo para autorizar.');
+  }
   // 2) Detalles de la autorización
   await showConsent();
 }
@@ -109,6 +116,13 @@ async function showConsent(){
   let details;
   try {
     const res = await sb.auth.oauth.getAuthorizationDetails(authorizationId);
+    if (res && res.error){
+      if (/session/i.test(res.error.code||res.error.message||'')){
+        await sb.auth.signOut({ scope:'local' }).catch(()=>{});
+        return showLogin('Tu sesión venció. Entrá de nuevo para autorizar.');
+      }
+      throw res.error;
+    }
     details = res && (res.data || res);
   } catch(e){
     return render(`<h1>Error</h1><p>No pude leer la solicitud de autorización.</p><div class="err">${esc(e.message||e)}</div>`);
@@ -139,7 +153,14 @@ async function decide(approve){
   try {
     const fn = approve ? sb.auth.oauth.approveAuthorization : sb.auth.oauth.denyAuthorization;
     const res = await fn.call(sb.auth.oauth, authorizationId);
-    const out = res && (res.data || res);
+    if (res && res.error){
+      if (/session/i.test(res.error.code||res.error.message||'')){
+        await sb.auth.signOut({ scope:'local' }).catch(()=>{});
+        return showLogin('Tu sesión venció. Entrá de nuevo para autorizar.');
+      }
+      throw new Error(res.error.message || 'Supabase rechazó la autorización.');
+    }
+    const out = res && res.data;
     const url = out && (out.redirect_url || out.redirectUrl || out.url);
     if (url){ location.href = url; return; }
     throw new Error('La respuesta no trajo redirect_url.');
