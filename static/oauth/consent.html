@@ -56,6 +56,13 @@ const authorizationId = params.get('authorization_id');
 const card = document.getElementById('card');
 
 const esc = (s) => String(s==null?'':s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+// Errores que significan "la sesión guardada no sirve": volver al login.
+function sesionMuerta(err){
+  if (!err) return false;
+  const code = String(err.code||''), msg = String(err.message||''), st = Number(err.status)||0;
+  return err.name === 'AuthSessionMissingError' || st === 401 || st === 403
+    || /session|refresh_token|jwt/i.test(code) || /session|refresh token|jwt/i.test(msg);
+}
 function render(html){ card.innerHTML = '<div class="brand">IFS</div>' + html; }
 
 async function main(){
@@ -117,7 +124,7 @@ async function showConsent(){
   try {
     const res = await sb.auth.oauth.getAuthorizationDetails(authorizationId);
     if (res && res.error){
-      if (/session/i.test(res.error.code||res.error.message||'')){
+      if (sesionMuerta(res.error)){
         await sb.auth.signOut({ scope:'local' }).catch(()=>{});
         return showLogin('Tu sesión venció. Entrá de nuevo para autorizar.');
       }
@@ -154,7 +161,7 @@ async function decide(approve){
     const fn = approve ? sb.auth.oauth.approveAuthorization : sb.auth.oauth.denyAuthorization;
     const res = await fn.call(sb.auth.oauth, authorizationId);
     if (res && res.error){
-      if (/session/i.test(res.error.code||res.error.message||'')){
+      if (sesionMuerta(res.error)){
         await sb.auth.signOut({ scope:'local' }).catch(()=>{});
         return showLogin('Tu sesión venció. Entrá de nuevo para autorizar.');
       }
